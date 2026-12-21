@@ -170,3 +170,61 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# ------------------------------------------------------------------ llavero (una pieza, para ver a contraluz/sol)
+KEY_SIZE = 60.0       # marco exterior 60 x 60
+KEY_RIM = 3.0         # ancho del marquito
+KEY_RIM_T = 3.4       # espesor del marquito (más que la imagen: la protege)
+KEY_TMIN, KEY_TMAX = 0.6, 2.2
+KEY_RES = 0.12        # mm/píxel (boquilla 0,4: el detalle fino lo da la capa de 0,08-0,12)
+KEY_RING_R, KEY_HOLE_R = 5.5, 2.3
+
+
+def key_heightmap(path, gamma=0.85, sharpen=True):
+    from PIL import Image, ImageOps, ImageFilter
+    im = ImageOps.exif_transpose(Image.open(path)).convert("L")
+    w, h = im.size; s = min(w, h)
+    im = im.crop(((w - s) // 2, (h - s) // 2, (w - s) // 2 + s, (h - s) // 2 + s))   # cuadrado centrado
+    n = int(round((KEY_SIZE - 2 * KEY_RIM) / KEY_RES))
+    im = ImageOps.autocontrast(im, cutoff=1.0)
+    im = im.resize((n, n), Image.LANCZOS)
+    if sharpen:   # a este tamaño conviene realzar bordes (ojos, contorno del perro)
+        im = im.filter(ImageFilter.UnsharpMask(radius=2, percent=90, threshold=2))
+    a = (np.asarray(im, dtype=np.float64) / 255.0) ** gamma
+    return KEY_TMAX - a * (KEY_TMAX - KEY_TMIN), im
+
+
+def grid_mesh(T, w, h):
+    """Malla estanca de una grilla de espesores T (fila 0 arriba): cara plana y=0, relieve +y."""
+    rows, cols = T.shape
+    X, Z = np.meshgrid(np.linspace(0, w, cols), np.linspace(h, 0, rows))
+    V = np.vstack([np.stack([X, np.zeros_like(X), Z], -1).reshape(-1, 3), np.stack([X, T, Z], -1).reshape(-1, 3)])
+    n = rows * cols; idx = np.arange(n).reshape(rows, cols)
+    a, b, c, d = idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel(), idx[1:, :-1].ravel(), idx[1:, 1:].ravel()
+    F = [np.stack([a, c, b], 1), np.stack([b, c, d], 1), np.stack([a + n, b + n, c + n], 1), np.stack([b + n, d + n, c + n], 1)]
+    for ring in (idx[0, :], idx[:, -1], idx[-1, ::-1], idx[::-1, 0]):
+        r0, r1 = ring[:-1], ring[1:]
+        F += [np.stack([r0, r1, r0 + n], 1), np.stack([r1, r1 + n, r0 + n], 1)]
+    m = trimesh.Trimesh(V, np.vstack(F), process=True); m.fix_normals()
+    return m
+
+
+def llavero(path, gamma=0.85):
+    th, im = key_heightmap(path, gamma)
+    nb = int(round(KEY_RIM / KEY_RES))
+    T = np.full((th.shape[0] + 2 * nb, th.shape[1] + 2 * nb), KEY_RIM_T)
+    T[nb:nb + th.shape[0], nb:nb + th.shape[1]] = th
+    body = grid_mesh(T, KEY_SIZE, KEY_SIZE)
+    body = m3.Manifold(m3.Mesh(vert_properties=np.asarray(body.vertices, np.float32), tri_verts=np.asarray(body.faces, np.uint32)))
+    # esquinas redondeadas (r = 4 mm): intersección con un prisma de sección redondeada en el plano XZ
+    cs = m3.CrossSection.square([KEY_SIZE, KEY_SIZE]).offset(-4, m3.JoinType.Round).offset(4, m3.JoinType.Round)
+    prism = cs.extrude(KEY_RIM_T + 2).translate([0, 0, -1]).rotate([90, 0, 0]).translate([0, KEY_RIM_T + 1, 0])
+    # rotate X+90: (x, y, z) -> (x, -z, y)  => la sección (x, y) queda en (x, z) y la extrusión en -y
+    body = body ^ prism
+    # argolla arriba al centro
+    cyl = lambda r, h: m3.Manifold.cylinder(h, r, r, 48)
+    ring = cyl(KEY_RING_R, KEY_RIM_T).rotate([-90, 0, 0]).translate([KEY_SIZE / 2, 0, KEY_SIZE + KEY_RING_R - 2.0])
+    hole = cyl(KEY_HOLE_R, KEY_RIM_T + 2).rotate([-90, 0, 0]).translate([KEY_SIZE / 2, -1, KEY_SIZE + KEY_RING_R - 2.0])
+    part = (body + ring) - hole
+    return part, th
