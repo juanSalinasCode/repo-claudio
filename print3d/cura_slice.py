@@ -219,6 +219,7 @@ def main():
     ap.add_argument("--quality", default="standard")
     ap.add_argument("-s", "--set", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--dump-settings")
+    ap.add_argument("--thumb", help="imagen para la miniatura de la pantalla de la impresora (Ender 3 V2 Neo)")
     ap.add_argument("--stock", action="store_true", help="perfil de Cura sin mis correcciones")
     ap.add_argument("--no-g29", action="store_true", help="usar M420 S1 (malla guardada) en vez de G29")
     a = ap.parse_args()
@@ -312,6 +313,10 @@ def main():
     head = open(a.output, encoding="utf-8", errors="ignore").read(4000)
     t = re.search(r";TIME:(\d+)", head)
     f = re.search(r";Filament used: ([\d.]+)m", head)
+    if a.thumb:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import thumbnail
+        thumbnail.add(a.output, a.thumb)
     print(f"OK -> {a.output}")
     print(f"  material={a.material} calidad={a.quality} capa={resolved.get('layer_height')} mm "
           f"relleno={resolved.get('infill_sparse_density')}% soporte={resolved.get('support_enable')} "
