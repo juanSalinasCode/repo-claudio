@@ -213,7 +213,7 @@ def grid_mesh(T, w, h):
 
 
 def llavero(path, gamma=0.85, acostado=False):
-    th, im = key_heightmap(path, gamma, sharpen=not acostado, blur=0.25 if acostado else 0.0)
+    th, im = key_heightmap(path, gamma, sharpen=not acostado, blur=0.06 if acostado else 0.0)
     nb = int(round(KEY_RIM / KEY_RES))
     T = np.full((th.shape[0] + 2 * nb, th.shape[1] + 2 * nb), KEY_RIM_T)
     T[nb:nb + th.shape[0], nb:nb + th.shape[1]] = th
