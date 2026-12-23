@@ -181,7 +181,7 @@ KEY_RES = 0.12        # mm/píxel (boquilla 0,4: el detalle fino lo da la capa d
 KEY_RING_R, KEY_HOLE_R = 5.5, 2.3
 
 
-def key_heightmap(path, gamma=0.85, sharpen=True):
+def key_heightmap(path, gamma=0.85, sharpen=True, blur=0.0):
     from PIL import Image, ImageOps, ImageFilter
     im = ImageOps.exif_transpose(Image.open(path)).convert("L")
     w, h = im.size; s = min(w, h)
@@ -191,6 +191,8 @@ def key_heightmap(path, gamma=0.85, sharpen=True):
     im = im.resize((n, n), Image.LANCZOS)
     if sharpen:   # a este tamaño conviene realzar bordes (ojos, contorno del perro)
         im = im.filter(ImageFilter.UnsharpMask(radius=2, percent=90, threshold=2))
+    if blur > 0:   # para imprimir ACOSTADO: suaviza el relieve y evita miles de islas diminutas
+        im = im.filter(ImageFilter.GaussianBlur(blur / KEY_RES))
     a = (np.asarray(im, dtype=np.float64) / 255.0) ** gamma
     return KEY_TMAX - a * (KEY_TMAX - KEY_TMIN), im
 
@@ -210,8 +212,8 @@ def grid_mesh(T, w, h):
     return m
 
 
-def llavero(path, gamma=0.85):
-    th, im = key_heightmap(path, gamma)
+def llavero(path, gamma=0.85, acostado=False):
+    th, im = key_heightmap(path, gamma, sharpen=not acostado, blur=0.25 if acostado else 0.0)
     nb = int(round(KEY_RIM / KEY_RES))
     T = np.full((th.shape[0] + 2 * nb, th.shape[1] + 2 * nb), KEY_RIM_T)
     T[nb:nb + th.shape[0], nb:nb + th.shape[1]] = th
